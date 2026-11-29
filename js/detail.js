@@ -1129,6 +1129,45 @@
                 payload.append('referral_code', validatedReferralCode || (document.getElementById('form-referral-code') ? document.getElementById('form-referral-code').value.trim() : ''));
 
                 const randomId = 'AROX-2026-' + Math.floor(10000 + Math.random() * 90000);
+                const emailVal = document.getElementById('form-email')?.value.trim() || '';
+                const learningModeVal = document.getElementById('form-learning-mode')?.value || '';
+                const durationVal = document.getElementById('form-duration')?.value || '';
+
+                const renderSuccess = (studentId, apiData) => {
+                    const idEl = document.getElementById('success-app-id');
+                    if (idEl) idEl.textContent = studentId;
+
+                    const summaryBox = document.getElementById('success-summary-box');
+                    if (summaryBox) {
+                        if (window.AroxEnrollForm && typeof window.AroxEnrollForm.buildSuccessSummaryHtml === 'function') {
+                            summaryBox.innerHTML = window.AroxEnrollForm.buildSuccessSummaryHtml({
+                                studentId,
+                                fullName,
+                                email: emailVal,
+                                programTitle: course.title,
+                                learningMode: learningModeVal,
+                                duration: durationVal,
+                                referralCode: validatedReferralCode,
+                                discountPercent: validatedDiscount,
+                                apiData
+                            });
+                        } else {
+                            const prefix = emailVal.includes('@') ? emailVal.split('@')[0] : emailVal;
+                            summaryBox.innerHTML = `
+                                <div><strong>Name:</strong> ${fullName}</div>
+                                <div><strong>Email:</strong> ${emailVal}</div>
+                                <div><strong>Program:</strong> ${course.title} (${learningModeVal}, ${durationVal})</div>
+                                ${validatedReferralCode ? `<div><strong>Referral:</strong> <span style="color:#16a34a;font-weight:700;">${validatedReferralCode} (${validatedDiscount}% Off)</span></div>` : ''}
+                                <div><strong>Status:</strong> Registration Received ✓</div>
+                                <div style="margin-top:10px;padding:10px;border-radius:8px;background:rgba(0,102,255,0.08);border:1px solid rgba(0,102,255,0.2);font-size:0.8rem;line-height:1.5;">
+                                    <strong>Student Portal Login:</strong><br>
+                                    Default Password (if new account): <code>${prefix}</code> (content before <code>@</code> of your email)
+                                </div>
+                            `;
+                        }
+                    }
+                    setStep(5);
+                };
 
                 try {
                     const response = await fetch('/api/registrations/apply', {
@@ -1136,37 +1175,11 @@
                         body: payload
                     });
                     const data = await response.json();
-                    const studentId = (data && data.data && data.data.studentId) ? data.data.studentId : randomId;
-
-                    const idEl = document.getElementById('success-app-id');
-                    if (idEl) idEl.textContent = studentId;
-
-                    const summaryBox = document.getElementById('success-summary-box');
-                    if (summaryBox) {
-                        summaryBox.innerHTML = `
-                            <div><strong>Name:</strong> ${fullName}</div>
-                            <div><strong>Email:</strong> ${document.getElementById('form-email')?.value.trim()}</div>
-                            <div><strong>Program:</strong> ${course.title} (${document.getElementById('form-learning-mode')?.value || ''}, ${document.getElementById('form-duration')?.value || ''})</div>
-                            ${validatedReferralCode ? `<div><strong>Referral:</strong> <span style="color:#16a34a;font-weight:700;">${validatedReferralCode} (${validatedDiscount}% Off)</span></div>` : ''}
-                            <div><strong>Status:</strong> Registration Received ✓</div>
-                        `;
-                    }
-                    setStep(5);
+                    const apiData = (data && data.data) ? data.data : null;
+                    const studentId = (apiData && apiData.studentId) ? apiData.studentId : randomId;
+                    renderSuccess(studentId, apiData);
                 } catch (error) {
-                    const idEl = document.getElementById('success-app-id');
-                    if (idEl) idEl.textContent = randomId;
-
-                    const summaryBox = document.getElementById('success-summary-box');
-                    if (summaryBox) {
-                        summaryBox.innerHTML = `
-                            <div><strong>Name:</strong> ${fullName}</div>
-                            <div><strong>Email:</strong> ${document.getElementById('form-email')?.value.trim()}</div>
-                            <div><strong>Program:</strong> ${course.title} (${document.getElementById('form-learning-mode')?.value || ''}, ${document.getElementById('form-duration')?.value || ''})</div>
-                            ${validatedReferralCode ? `<div><strong>Referral:</strong> <span style="color:#16a34a;font-weight:700;">${validatedReferralCode} (${validatedDiscount}% Off)</span></div>` : ''}
-                            <div><strong>Status:</strong> Registration Received ✓</div>
-                        `;
-                    }
-                    setStep(5);
+                    renderSuccess(randomId, null);
                 } finally {
                     btn.disabled = false;
                     btn.innerHTML = origText;

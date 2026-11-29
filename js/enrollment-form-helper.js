@@ -322,12 +322,75 @@
     }
   }
 
+  function escapeHtml(val) {
+    return String(val == null ? '' : val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function buildSuccessSummaryHtml({
+    studentId,
+    fullName,
+    email,
+    programTitle,
+    learningMode,
+    duration,
+    referralCode,
+    discountPercent,
+    apiData
+  }) {
+    const safeEmail = String(email || '').trim();
+    const emailPrefix = (apiData && apiData.credentials && apiData.credentials.password)
+      ? String(apiData.credentials.password)
+      : (safeEmail.includes('@') ? safeEmail.split('@')[0] : safeEmail);
+    const isExistingUser = Boolean(apiData && apiData.alreadyRegisteredUser);
+    const progMeta = [learningMode, duration].filter(Boolean).join(', ');
+
+    const credentialsBlock = isExistingUser
+      ? `
+        <div style="margin-top:12px;padding:12px 14px;border-radius:10px;background:rgba(0,102,255,0.08);border:1px solid rgba(0,102,255,0.22);font-size:0.82rem;line-height:1.6;">
+          <div style="font-weight:700;color:var(--heading);margin-bottom:4px;">Student Portal Account Linked</div>
+          <div><strong>Portal:</strong> <code>/login</code> (Select &ldquo;Student&rdquo; tab)</div>
+          <div><strong>Email:</strong> <code>${escapeHtml(safeEmail)}</code></div>
+          <div style="margin-top:6px;color:var(--muted);font-size:0.78rem;">
+            Your application has been linked to your existing Student Portal account &mdash; continue signing in with your existing password.
+          </div>
+        </div>`
+      : `
+        <div style="margin-top:12px;padding:12px 14px;border-radius:10px;background:rgba(0,102,255,0.08);border:1px solid rgba(0,102,255,0.22);font-size:0.82rem;line-height:1.6;">
+          <div style="font-weight:700;color:var(--heading);margin-bottom:4px;">Student Portal Login Credentials</div>
+          <div><strong>Portal:</strong> <code>/login</code> (Select &ldquo;Student&rdquo; tab)</div>
+          <div><strong>Email:</strong> <code>${escapeHtml(safeEmail)}</code></div>
+          <div><strong>Default Password:</strong> <code>${escapeHtml(emailPrefix)}</code></div>
+          <div style="margin-top:6px;color:var(--muted);font-size:0.78rem;">
+            <strong>Note:</strong> If you do not already have a Student Portal account, your password will be the content before <code>@</code> in your email (<code>${escapeHtml(emailPrefix)}</code>). If you already have an account, continue with your existing password.
+          </div>
+        </div>`;
+
+    return `
+      <div><strong>Reference ID:</strong> <span style="color:#0066ff;font-weight:700;">${escapeHtml(studentId)}</span></div>
+      <div><strong>Name:</strong> ${escapeHtml(fullName)}</div>
+      <div><strong>Email:</strong> ${escapeHtml(safeEmail)}</div>
+      <div><strong>Program:</strong> ${escapeHtml(programTitle || '')}${progMeta ? ` (${escapeHtml(progMeta)})` : ''}</div>
+      ${referralCode ? `<div><strong>Referral Applied:</strong> <span style="color:#16a34a;font-weight:700;">${escapeHtml(referralCode)}${discountPercent ? ` (${escapeHtml(String(discountPercent))}% Off)` : ''}</span></div>` : ''}
+      <div><strong>Status:</strong> Registration Received &#10003;</div>
+      ${credentialsBlock}
+      <div style="margin-top:12px;text-align:center;">
+        <a href="/login?role=student" class="google-btn-next" style="display:inline-block;text-decoration:none;padding:10px 24px;font-size:0.85rem;border-radius:8px;background:#0066ff;color:#fff;font-weight:700;">Login to Student Portal &rarr;</a>
+      </div>
+    `;
+  }
+
   window.AroxEnrollForm = {
     DEGREE_SPECIALIZATIONS,
     initAcademicCascadingSelects,
     populateSpecializations,
     getAcademicValues,
-    resetEnrollmentModalForm
+    resetEnrollmentModalForm,
+    buildSuccessSummaryHtml
   };
 })(window);
 
