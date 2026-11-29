@@ -616,6 +616,29 @@ const employeeController = {
         assigned_to: isAdmin ? (req.body.assigned_to || req.user.id) : req.user.id
       };
       const lead = Lead.create(data);
+      const Notification = require('../models/Notification');
+      const actorName = `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim() || req.user.email;
+      if (isAdmin && lead && lead.assigned_to && Number(lead.assigned_to) !== Number(req.user.id)) {
+        Notification.createTargeted({
+          recipientUserId: lead.assigned_to,
+          recipientRole: 'employee',
+          actorUserId: req.user.id,
+          actorName,
+          eventType: 'lead:assigned',
+          title: 'New Lead Assigned',
+          message: `${actorName} assigned lead "${lead.company_name || lead.contact_name || 'Lead'}" to you.`,
+          targetUrl: '/employee/leads'
+        });
+      } else if (!isAdmin && lead) {
+        Notification.notifyAdmins({
+          actorUserId: req.user.id,
+          actorName,
+          eventType: 'lead:created',
+          title: 'New Sales Lead Added',
+          message: `${actorName} added a lead: ${lead.company_name || lead.contact_name || 'Prospect'}.`,
+          targetUrl: '/admin/reports'
+        });
+      }
       res.json({ success: true, message: 'Lead added to pipeline!', lead });
     } catch (e) {
       logger.error('createLead error:', e);
@@ -637,6 +660,29 @@ const employeeController = {
         return res.status(403).json({ success: false, message: 'You can only move your own leads.' });
       }
       const lead = Lead.updateStage(req.params.id, stage);
+      const Notification = require('../models/Notification');
+      const actorName = `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim() || req.user.email;
+      if (isAdmin && lead && lead.assigned_to && Number(lead.assigned_to) !== Number(req.user.id)) {
+        Notification.createTargeted({
+          recipientUserId: lead.assigned_to,
+          recipientRole: 'employee',
+          actorUserId: req.user.id,
+          actorName,
+          eventType: 'lead:updated',
+          title: 'Lead Stage Updated',
+          message: `${actorName} moved lead "${lead.company_name || lead.contact_name || 'Lead'}" to ${stage}.`,
+          targetUrl: '/employee/leads'
+        });
+      } else if (!isAdmin && lead) {
+        Notification.notifyAdmins({
+          actorUserId: req.user.id,
+          actorName,
+          eventType: 'lead:updated',
+          title: 'Sales Pipeline Updated',
+          message: `${actorName} moved "${lead.company_name || lead.contact_name || 'Lead'}" to ${stage}.`,
+          targetUrl: '/admin/reports'
+        });
+      }
       res.json({ success: true, message: `Lead moved to ${stage}`, lead });
     } catch (e) {
       logger.error('updateLeadStage error:', e);
@@ -696,6 +742,20 @@ const employeeController = {
         employee_id: isAdmin ? (req.body.employee_id || req.user.id) : req.user.id
       };
       const followUp = FollowUp.create(data);
+      const Notification = require('../models/Notification');
+      const actorName = `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim() || req.user.email;
+      if (isAdmin && followUp && followUp.employee_id && Number(followUp.employee_id) !== Number(req.user.id)) {
+        Notification.createTargeted({
+          recipientUserId: followUp.employee_id,
+          recipientRole: 'employee',
+          actorUserId: req.user.id,
+          actorName,
+          eventType: 'followup:assigned',
+          title: 'Follow-Up Assigned',
+          message: `${actorName} scheduled a follow-up for you.`,
+          targetUrl: '/employee/leads'
+        });
+      }
       res.json({ success: true, message: 'Follow-up scheduled successfully!', followUp });
     } catch (e) {
       logger.error('createFollowUp error:', e);
@@ -716,6 +776,18 @@ const employeeController = {
         return res.status(403).json({ success: false, message: 'You can only complete your own follow-ups.' });
       }
       const followUp = FollowUp.complete(req.params.id, outcome, notes);
+      if (!isAdmin && followUp) {
+        const Notification = require('../models/Notification');
+        const actorName = `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim() || req.user.email;
+        Notification.notifyAdmins({
+          actorUserId: req.user.id,
+          actorName,
+          eventType: 'followup:completed',
+          title: 'Follow-Up Completed',
+          message: `${actorName} marked follow-up #${followUp.id} as completed (${outcome || 'Done'}).`,
+          targetUrl: '/admin/reports'
+        });
+      }
       res.json({ success: true, message: 'Follow-up logged as completed!', followUp });
     } catch (e) {
       logger.error('completeFollowUp error:', e);

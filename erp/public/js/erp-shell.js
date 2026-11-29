@@ -158,6 +158,117 @@
       return r;
     }
 
+    var NAV_ROUTE_ALIASES = {
+      '/admin/users': '/admin/employees',
+      '/admin/performance': '/admin/reports',
+      '/admin/registrations': '/admin/internships',
+      '/admin/leads': '/admin/reports',
+      '/admin/follow-ups': '/admin/reports',
+      '/admin/followups': '/admin/reports',
+      '/employee/leads/internships': '/employee/internships',
+      '/employee/leads/clients': '/employee/clients',
+      '/employee/follow-ups': '/employee/leads',
+      '/employee/followups': '/employee/leads',
+      '/employee/performance': '/employee/dashboard',
+      '/employee/profile': '/employee/settings',
+      '/student/profile': '/student/settings'
+    };
+
+    var NAV_PREFIX_BUCKETS = [
+      '/admin/students',
+      '/admin/employees',
+      '/admin/internships',
+      '/admin/registrations',
+      '/admin/courses',
+      '/admin/attendance',
+      '/admin/tasks',
+      '/admin/clients',
+      '/admin/reports',
+      '/admin/referrals',
+      '/admin/reviews',
+      '/admin/payments',
+      '/admin/generators/certificate',
+      '/admin/generators/offer-letter',
+      '/admin/generators/attendance',
+      '/employee/students',
+      '/employee/internships',
+      '/employee/clients',
+      '/employee/leads',
+      '/employee/tasks',
+      '/employee/call-reports',
+      '/employee/contacts',
+      '/employee/reviews',
+      '/student/courses',
+      '/student/payments',
+      '/student/attendance',
+      '/student/reviews'
+    ];
+
+    function canonicalNavPath(rawUrl) {
+      var clean = String(rawUrl || '').trim().split('?')[0].split('#')[0].replace(/\/+$/, '');
+      if (!clean) return '';
+      if (NAV_ROUTE_ALIASES[clean]) clean = NAV_ROUTE_ALIASES[clean];
+      for (var i = 0; i < NAV_PREFIX_BUCKETS.length; i++) {
+        var prefix = NAV_PREFIX_BUCKETS[i];
+        if (clean === prefix || clean.indexOf(prefix + '/') === 0) {
+          return NAV_ROUTE_ALIASES[prefix] || prefix;
+        }
+      }
+      return NAV_ROUTE_ALIASES[clean] || clean;
+    }
+
+    function computePageCounts(items) {
+      var counts = {};
+      (items || []).forEach(function (n) {
+        var key = canonicalNavPath(n && n.target_url);
+        if (key) counts[key] = (counts[key] || 0) + 1;
+      });
+      return counts;
+    }
+
+    function updateNavBadges(pageCounts, panelRole) {
+      var counts = pageCounts || {};
+      var panelPrefix = panelRole ? ('/' + panelRole + '/') : '';
+      document.querySelectorAll('.erp-sidebar-nav a.erp-nav-item[href]').forEach(function (link) {
+        var href = link.getAttribute('href') || '';
+        var bucket = canonicalNavPath(href);
+        if (panelPrefix && bucket.indexOf(panelPrefix) !== 0) return;
+        var count = Math.max(0, Number(counts[bucket] || 0));
+        var badge = link.querySelector('.erp-nav-badge');
+        if (count > 0) {
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'erp-nav-badge';
+            link.appendChild(badge);
+          }
+          badge.textContent = count > 99 ? '99+' : String(count);
+          badge.setAttribute('aria-label', count + ' unread notifications');
+          badge.style.display = 'inline-flex';
+        } else if (badge) {
+          badge.remove();
+        }
+      });
+
+      document.querySelectorAll('.erp-bottom-nav a.erp-bottom-nav-item[href]').forEach(function (link) {
+        var href = link.getAttribute('href') || '';
+        var bucket = canonicalNavPath(href);
+        var count = Math.max(0, Number(counts[bucket] || 0));
+        var pillBox = link.querySelector('.nav-pill-box') || link;
+        var badge = pillBox.querySelector('.erp-mobile-nav-badge');
+        if (count > 0) {
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'erp-mobile-nav-badge';
+            pillBox.appendChild(badge);
+          }
+          badge.textContent = count > 99 ? '99+' : String(count);
+          badge.style.display = 'inline-flex';
+        } else if (badge) {
+          badge.remove();
+        }
+      });
+    }
+
     document.querySelectorAll('.erp-notif-wrapper').forEach(function (wrapper) {
       var trigger = wrapper.querySelector('.erp-notif-trigger');
       var dot = wrapper.querySelector('.erp-notif-dot');
@@ -170,11 +281,20 @@
       var panelUserId = wrapper.getAttribute('data-user-id') || '';
       var panelRole = normalizeNotifRole(wrapper.getAttribute('data-user-role') || '');
       var currentNotifications = [];
+      var currentPageCounts = {};
+      var didAutoMarkCurrentPage = false;
+      var openedPageBucket = canonicalNavPath(window.location.pathname);
 
-      function updateBadge(count) {
+      function updateBadge(count, pageCounts) {
         var unread = Math.max(0, Number(count) || 0);
         if (dot) {
-          dot.style.display = unread > 0 ? 'block' : 'none';
+          if (unread > 0) {
+            dot.textContent = unread > 99 ? '99+' : String(unread);
+            dot.style.display = 'inline-flex';
+          } else {
+            dot.textContent = '';
+            dot.style.display = 'none';
+          }
         }
         if (statusEl) {
           statusEl.textContent = unread > 0 ? (unread + ' Unwatched') : 'All caught up';
@@ -183,11 +303,16 @@
         if (markAllBtn) {
           markAllBtn.style.display = unread > 0 ? 'inline-flex' : 'none';
         }
+        if (pageCounts) {
+          currentPageCounts = pageCounts;
+        }
+        updateNavBadges(currentPageCounts, panelRole);
       }
 
       function markWatchedAndNavigate(notif) {
         currentNotifications = currentNotifications.filter(function (n) { return n.id !== notif.id; });
-        updateBadge(currentNotifications.length);
+        var nextCounts = computePageCounts(currentNotifications);
+        updateBadge(currentNotifications.length, nextCounts);
         renderList(currentNotifications);
         menu.classList.remove('open');
         trigger.setAttribute('aria-expanded', 'false');
@@ -256,17 +381,47 @@
         });
       }
 
-      function loadUnwatchedNotifications(shouldRenderList) {
+      function applyNotificationPayload(data, shouldRenderList) {
+        var items = Array.isArray(data.notifications) ? data.notifications : [];
+        var unread = typeof data.unreadCount === 'number' ? data.unreadCount : items.length;
+        var pageCounts = (data.pageCounts && typeof data.pageCounts === 'object') ? data.pageCounts : computePageCounts(items);
+        updateBadge(unread, pageCounts);
+        if (shouldRenderList || menu.classList.contains('open')) {
+          renderList(items);
+        }
+      }
+
+      function loadUnwatchedNotifications(shouldRenderList, allowAutoMarkOpenPage) {
         return fetch('/api/notifications')
           .then(function (r) { return r.json(); })
           .then(function (data) {
             if (!data || !data.success) return;
-            var items = Array.isArray(data.notifications) ? data.notifications : [];
-            var unread = typeof data.unreadCount === 'number' ? data.unreadCount : items.length;
-            updateBadge(unread);
-            if (shouldRenderList || menu.classList.contains('open')) {
-              renderList(items);
+            var counts = (data.pageCounts && typeof data.pageCounts === 'object')
+              ? data.pageCounts
+              : computePageCounts(data.notifications || []);
+
+            if (allowAutoMarkOpenPage && !didAutoMarkCurrentPage) {
+              didAutoMarkCurrentPage = true;
+              if (openedPageBucket && Number(counts[openedPageBucket] || 0) > 0) {
+                return fetch('/api/notifications/mark-page-read', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ path: openedPageBucket })
+                })
+                  .then(function (r2) { return r2.json(); })
+                  .then(function (markedData) {
+                    if (markedData && markedData.success) {
+                      applyNotificationPayload(markedData, shouldRenderList);
+                    } else {
+                      applyNotificationPayload(data, shouldRenderList);
+                    }
+                  })
+                  .catch(function () {
+                    applyNotificationPayload(data, shouldRenderList);
+                  });
+              }
             }
+            applyNotificationPayload(data, shouldRenderList);
           })
           .catch(function () {
             if (menu.classList.contains('open') && currentNotifications.length === 0) {
@@ -282,7 +437,7 @@
         var isOpen = menu.classList.toggle('open');
         trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
         if (isOpen) {
-          loadUnwatchedNotifications(true);
+          loadUnwatchedNotifications(true, false);
         }
       });
 
@@ -293,7 +448,7 @@
           fetch('/api/notifications/read-all', { method: 'POST', keepalive: true })
             .then(function () {
               currentNotifications = [];
-              updateBadge(0);
+              updateBadge(0, {});
               renderList([]);
             })
             .catch(function () {});
@@ -308,12 +463,12 @@
         if (detail.recipientRole && panelRole && normalizeNotifRole(detail.recipientRole) !== panelRole) {
           return;
         }
-        loadUnwatchedNotifications(true);
+        loadUnwatchedNotifications(true, false);
       });
 
-      loadUnwatchedNotifications(true);
+      loadUnwatchedNotifications(true, true);
       setInterval(function () {
-        loadUnwatchedNotifications(false);
+        loadUnwatchedNotifications(false, false);
       }, 15000);
     });
 

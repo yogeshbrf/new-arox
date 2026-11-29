@@ -167,6 +167,20 @@ router.put('/:id', (req, res) => {
       message: `Referral code ${updated.code} updated.`
     });
 
+    if (updated && updated.employee_id) {
+      const Notification = require('../../models/Notification');
+      Notification.createTargeted({
+        recipientUserId: updated.employee_id,
+        recipientRole: 'employee',
+        actorUserId: req.user ? req.user.id : null,
+        actorName: 'Admin',
+        eventType: 'referral:updated',
+        title: 'Referral Code Updated',
+        message: `Referral code ${updated.code} settings were updated.`,
+        targetUrl: '/employee/students'
+      });
+    }
+
     res.json({ success: true, message: 'Referral updated successfully.', data: updated });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

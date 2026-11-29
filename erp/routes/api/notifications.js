@@ -7,7 +7,7 @@ router.use(authenticate);
 
 /**
  * GET /api/notifications
- * Returns unwatched notifications & unread count strictly scoped to req.user
+ * Returns unwatched notifications, per-page nav counts & unread count strictly scoped to req.user
  */
 router.get('/', (req, res) => {
   try {
@@ -15,10 +15,34 @@ router.get('/', (req, res) => {
     res.json({
       success: true,
       unreadCount: data.unreadCount,
+      pageCounts: data.pageCounts,
       notifications: data.notifications
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to load notifications.' });
+  }
+});
+
+/**
+ * POST /api/notifications/mark-page-read
+ * Marks unwatched notifications targeted at the opened page as watched
+ */
+router.post('/mark-page-read', (req, res) => {
+  try {
+    const pagePath = String((req.body && req.body.path) || req.query.path || '').trim();
+    if (!pagePath || !pagePath.startsWith('/')) {
+      return res.status(400).json({ success: false, message: 'Valid page path is required.' });
+    }
+    const result = Notification.markPageWatched(req.user.id, req.user.role, pagePath);
+    res.json({
+      success: true,
+      markedCount: result.markedCount,
+      unreadCount: result.unreadCount,
+      pageCounts: result.pageCounts,
+      notifications: result.notifications
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to mark page notifications read.' });
   }
 });
 
@@ -29,7 +53,7 @@ router.get('/', (req, res) => {
 router.post('/read-all', (req, res) => {
   try {
     Notification.markAllWatched(req.user.id, req.user.role);
-    res.json({ success: true, unreadCount: 0 });
+    res.json({ success: true, unreadCount: 0, pageCounts: {} });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to clear notifications.' });
   }
@@ -45,8 +69,8 @@ router.post('/:id/read', (req, res) => {
     if (!ok) {
       return res.status(404).json({ success: false, message: 'Notification not found.' });
     }
-    const { unreadCount } = Notification.getUnwatchedForUser(req.user.id, req.user.role, 1);
-    res.json({ success: true, unreadCount });
+    const { unreadCount, pageCounts } = Notification.getUnwatchedForUser(req.user.id, req.user.role, 1);
+    res.json({ success: true, unreadCount, pageCounts });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to mark notification watched.' });
   }

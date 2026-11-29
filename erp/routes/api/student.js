@@ -70,6 +70,18 @@ router.post('/assignment/submit', upload.single('submission'), async (req, res) 
       `).run(assignment_id, student.id, fileRelativePath, submission_text || '');
     }
 
+    const Notification = require('../../models/Notification');
+    const stuInfo = db.prepare('SELECT first_name, last_name FROM students WHERE id = ?').get(student.id);
+    const stuActorName = stuInfo ? `${stuInfo.first_name || ''} ${stuInfo.last_name || ''}`.trim() : 'Student';
+    Notification.notifyAdmins({
+      actorUserId: req.user.id,
+      actorName: stuActorName,
+      eventType: 'assignment:submitted',
+      title: 'Assignment Submitted',
+      message: `${stuActorName} submitted assignment #${assignment_id}.`,
+      targetUrl: '/admin/internships'
+    });
+
     res.json({
       success: true,
       message: 'Assignment submitted successfully!',
@@ -130,6 +142,18 @@ router.post('/project/submit', upload.single('submission'), async (req, res) => 
         VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted')
       `).run(project_id, student.id, title || '', description || '', github_link || '', demo_link || '', fileRelativePath);
     }
+
+    const Notification = require('../../models/Notification');
+    const stuInfo = db.prepare('SELECT first_name, last_name FROM students WHERE id = ?').get(student.id);
+    const stuActorName = stuInfo ? `${stuInfo.first_name || ''} ${stuInfo.last_name || ''}`.trim() : 'Student';
+    Notification.notifyAdmins({
+      actorUserId: req.user.id,
+      actorName: stuActorName,
+      eventType: 'project:submitted',
+      title: 'Project Submitted',
+      message: `${stuActorName} submitted project "${title || '#' + project_id}".`,
+      targetUrl: '/admin/internships'
+    });
 
     res.json({ success: true, message: 'Project submitted successfully!' });
   } catch (error) {

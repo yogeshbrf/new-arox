@@ -131,7 +131,27 @@ exports.updateStatus = (req, res) => {
     }
     
     const db = getDb();
+    const reg = db.prepare('SELECT id, student_id, registration_id, status FROM registrations WHERE id = ?').get(id);
     db.prepare('UPDATE registrations SET status = @status WHERE id = @id').run({ status, id });
+
+    if (reg && reg.student_id) {
+      const Notification = require('../../models/Notification');
+      const syncService = require('../../services/syncService');
+      Notification.notifyStudentByDbId(reg.student_id, {
+        actorUserId: req.user ? req.user.id : null,
+        actorName: 'Admin',
+        eventType: 'registration:updated',
+        title: 'Enrollment Status Updated',
+        message: `Your enrollment #${reg.registration_id} status was updated to ${String(status).toUpperCase()}.`,
+        targetUrl: '/student/courses'
+      });
+      syncService.broadcast('registration:updated', {
+        id: reg.id,
+        registrationId: reg.registration_id,
+        studentId: reg.student_id,
+        status
+      });
+    }
 
     res.json({ success: true, message: 'Status updated successfully' });
   } catch (error) {

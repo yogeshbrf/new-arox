@@ -71,7 +71,7 @@ router.put('/proofs/:id/review', (req, res) => {
       eventType: 'proof:reviewed',
       title: 'Work Proof Reviewed',
       message: `Admin marked work proof "${existing.title || existing.original_name}" as ${status}.`,
-      targetUrl: '/employee/dashboard'
+      targetUrl: '/employee/tasks'
     });
 
     res.json({ success: true, message: 'Proof status updated.', data: updated });

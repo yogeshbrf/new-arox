@@ -325,6 +325,25 @@ const crmController = {
         rating: parseFloat(rating) || 4.5,
         manager_feedback: manager_feedback || ''
       });
+
+      const Notification = require('../../models/Notification');
+      const actorName = `${(req.user && req.user.first_name) || ''} ${(req.user && req.user.last_name) || ''}`.trim() || 'Admin';
+      const empIdNum = parseInt(employee_id, 10);
+      if (empIdNum) {
+        Notification.createTargeted({
+          recipientUserId: empIdNum,
+          recipientRole: 'employee',
+          actorUserId: req.user ? req.user.id : null,
+          actorName,
+          eventType: 'review:pushed',
+          title: 'Performance Review & Targets Updated',
+          message: manager_feedback
+            ? `${actorName} pushed review feedback (${parseFloat(rating) || 4.5}★): "${String(manager_feedback).trim().slice(0, 80)}"`
+            : `${actorName} updated your monthly KPI targets & rating (${parseFloat(rating) || 4.5}★).`,
+          targetUrl: '/employee/performance'
+        });
+      }
+
       res.json({ success: true, message: 'Performance targets updated!', target });
     } catch (e) {
       logger.error('setTarget error:', e);

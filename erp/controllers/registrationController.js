@@ -259,11 +259,25 @@ const registrationController = {
       }
 
       Notification.notifyAdmins({
+        actorUserId: req.user ? req.user.id : null,
         eventType: 'registration:created',
         title: 'New Course Registration',
         message: `${first_name} ${last_name} registered for ${course.title}.`,
         targetUrl: '/admin/internships'
       });
+
+      if (req.user && result.studentDbId) {
+        Notification.notifyStudentByDbId(result.studentDbId, {
+          actorUserId: req.user.id,
+          actorName: `${req.user.first_name || ''} ${req.user.last_name || ''}`.trim() || 'Admin',
+          eventType: totalAmount > 0 ? 'fee:assigned' : 'registration:created',
+          title: totalAmount > 0 ? 'Program Enrolled & Fee Assigned' : 'Program Enrolled',
+          message: totalAmount > 0
+            ? `You are enrolled in ${course.title}. Total Fee: ₹${Number(totalAmount).toLocaleString('en-IN')} (Balance: ₹${Number(balanceAmount).toLocaleString('en-IN')}).`
+            : `You have been enrolled in ${course.title}.`,
+          targetUrl: totalAmount > 0 ? '/student/payments' : '/student/courses'
+        });
+      }
 
       res.status(201).json({
         success: true,
@@ -879,13 +893,29 @@ const registrationController = {
       Notification.notifyStudentByDbId(reg.student_id, {
         actorUserId: req.user ? req.user.id : null,
         actorName: 'Admin',
-        eventType: feeUpdated ? 'payment:updated' : 'registration:updated',
-        title: feeUpdated ? 'Fee Details Updated' : 'Program Details Updated',
+        eventType: feeUpdated ? 'fee:assigned' : 'registration:updated',
+        title: feeUpdated ? 'Fee Assigned / Updated' : 'Program Details Updated',
         message: feeUpdated
-          ? `Your course fee ledger was updated (Balance: ₹${Number(newBalance || 0).toLocaleString('en-IN')}).`
+          ? `Course fee ledger updated — Total: ₹${Number(newTotal || 0).toLocaleString('en-IN')}, Balance: ₹${Number(newBalance || 0).toLocaleString('en-IN')}.`
           : `Admin updated your registration #${reg.registration_id} details.`,
         targetUrl: feeUpdated ? '/student/payments' : '/student/courses'
       });
+
+      const stuRefRow = db.prepare('SELECT first_name, last_name, referred_by FROM students WHERE id = ?').get(reg.student_id);
+      if (stuRefRow && stuRefRow.referred_by) {
+        Notification.createTargeted({
+          recipientUserId: stuRefRow.referred_by,
+          recipientRole: 'employee',
+          actorUserId: req.user ? req.user.id : null,
+          actorName: 'Admin',
+          eventType: feeUpdated ? 'fee:assigned' : 'registration:updated',
+          title: feeUpdated ? 'Referred Student Fee Assigned' : 'Referred Student Updated',
+          message: feeUpdated
+            ? `Fee assigned for referred student ${stuRefRow.first_name} ${stuRefRow.last_name || ''} (₹${Number(newTotal || 0).toLocaleString('en-IN')}).`
+            : `Registration #${reg.registration_id} for ${stuRefRow.first_name} ${stuRefRow.last_name || ''} was updated.`,
+          targetUrl: '/employee/internships'
+        });
+      }
 
       syncService.broadcast('internship:updated', {
         id: reg.id,

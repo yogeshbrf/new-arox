@@ -151,6 +151,7 @@ async function runSuite() {
   const createdProofIds = [];
   const createdAttIds = [];
   const createdRefCodes = [];
+  const createdReviewIds = [];
   const maxNotifIdBefore = (db.prepare('SELECT MAX(id) AS m FROM notifications').get() || {}).m || 0;
   let originalCourse1 = db.prepare('SELECT * FROM courses WHERE id = 1').get();
 
@@ -917,7 +918,161 @@ async function runSuite() {
       );
     }
 
-    console.log('✅ CHECK 13 PASS: Welcome banner removal, capsule removal, desktop/mobile bell + red dot & targeted click-to-navigate notifications verified');
+    // 13e. Page-scoped sidebar (.erp-nav-item) & top-right bell badges persist until represented page is opened
+    const clearEmpTasksBefore = await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${empAToken}`, 'X-Role': 'employee' }
+    }, { path: '/employee/tasks' });
+    assert.strictEqual(clearEmpTasksBefore.status, 200);
+    assert.strictEqual(clearEmpTasksBefore.json.pageCounts['/employee/tasks'] || 0, 0);
+
+    const badgeTaskTitle = `Badge Persistent Task ${ts}`;
+    const badgeTaskRes = await request(server, {
+      method: 'POST',
+      path: '/api/employee/tasks',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Role': 'admin' }
+    }, {
+      title: badgeTaskTitle,
+      description: 'Sidebar & bell badge persistence test',
+      priority: 'high',
+      category: 'client_outreach',
+      assigned_to_ids: [empAId]
+    });
+    assert.strictEqual(badgeTaskRes.status, 200);
+    createdTaskIds.push(badgeTaskRes.json.tasks[0].id);
+
+    const empABadge1 = await request(server, {
+      path: '/api/notifications',
+      headers: { Authorization: `Bearer ${empAToken}`, 'X-Role': 'employee' }
+    });
+    assert.strictEqual(empABadge1.status, 200);
+    assert.strictEqual(empABadge1.json.pageCounts['/employee/tasks'], 1, 'Emp Alpha gets badge count 1 on /employee/tasks nav item');
+    assert(empABadge1.json.unreadCount >= 1, 'Emp Alpha top-right bell badge increments');
+    const empBBadgeCheck = await request(server, {
+      path: '/api/notifications',
+      headers: { Authorization: `Bearer ${empBToken}`, 'X-Role': 'employee' }
+    });
+    assert(
+      !empBBadgeCheck.json.notifications.some(n => (n.message || '').includes(badgeTaskTitle)),
+      'Emp Beta does NOT receive Emp Alpha badge notification'
+    );
+
+    // Visiting another page does NOT clear /employee/tasks badge or unrelated bell count
+    const openOtherEmpPage = await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${empAToken}`, 'X-Role': 'employee' }
+    }, { path: '/employee/leads' });
+    assert.strictEqual(openOtherEmpPage.status, 200);
+    assert.strictEqual(openOtherEmpPage.json.pageCounts['/employee/tasks'], 1, '/employee/tasks badge persists while on other pages');
+    assert.strictEqual(openOtherEmpPage.json.unreadCount, empABadge1.json.unreadCount, 'Opening unrelated empty page leaves total bell count untouched');
+
+    // Visiting /employee/tasks clears /employee/tasks badge cleanly
+    const openEmpTasksPage = await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${empAToken}`, 'X-Role': 'employee' }
+    }, { path: '/employee/tasks' });
+    assert.strictEqual(openEmpTasksPage.status, 200);
+    assert.strictEqual(openEmpTasksPage.json.pageCounts['/employee/tasks'] || 0, 0, 'Opening /employee/tasks clears nav badge');
+    assert.strictEqual(openEmpTasksPage.json.unreadCount, openOtherEmpPage.json.unreadCount - 1, 'Opening /employee/tasks decrements bell badge count by 1');
+
+    // Fee assigning -> targeted Student /student/payments nav badge + bell badge until opened
+    const applyRegRow = db.prepare('SELECT id FROM registrations WHERE registration_id = ?').get(applyRes.json.data.registrationId);
+    assert(applyRegRow && applyRegRow.id, 'Applied registration row exists for fee test');
+    await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' }
+    }, { path: '/student/payments' });
+
+    const feeAssignRes = await request(server, {
+      method: 'PUT',
+      path: `/api/registrations/${applyRegRow.id}`,
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Role': 'admin' }
+    }, { total_amount: 15000, paid_amount: 3000, balance_amount: 12000 });
+    assert.strictEqual(feeAssignRes.status, 200, 'Admin updates registration fee successfully');
+
+    const [directFeeNotifs, otherStuFeeNotifs] = await Promise.all([
+      request(server, { path: '/api/notifications', headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' } }),
+      request(server, { path: '/api/notifications', headers: { Authorization: `Bearer ${stuToken}`, 'X-Role': 'student' } })
+    ]);
+    assert.strictEqual(directFeeNotifs.json.pageCounts['/student/payments'], 1, 'Student receives /student/payments nav badge on fee assignment');
+    const feeNotifRow = directFeeNotifs.json.notifications.find(n => n.event_type === 'fee:assigned');
+    assert(feeNotifRow && feeNotifRow.target_url === '/student/payments', 'Fee notification targets /student/payments');
+    assert(!otherStuFeeNotifs.json.notifications.some(n => n.id === feeNotifRow.id), 'Unrelated student isolated from fee badge');
+
+    const openStuCourses = await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' }
+    }, { path: '/student/courses' });
+    assert.strictEqual(openStuCourses.json.pageCounts['/student/payments'], 1, '/student/payments badge persists when visiting /student/courses');
+    const openStuPayments = await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' }
+    }, { path: '/student/payments' });
+    assert.strictEqual(openStuPayments.json.pageCounts['/student/payments'] || 0, 0, 'Opening /student/payments clears payment badge');
+
+    // Review pushing -> Admin /admin/reviews badge on submission + Student /student/reviews badge on reply
+    await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Role': 'admin' }
+    }, { path: '/admin/reviews' });
+    const stuReviewRes = await request(server, {
+      method: 'POST',
+      path: '/api/reviews',
+      headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' }
+    }, { course_id: enroll.course_id || 1, rating: 5, review_text: `Badge Review Submission ${ts}` });
+    assert([200, 201].includes(stuReviewRes.status), 'Student submits review cleanly');
+    const createdReviewId = (stuReviewRes.json.data && stuReviewRes.json.data.id) || (stuReviewRes.json.review && stuReviewRes.json.review.id);
+    if (createdReviewId) createdReviewIds.push(createdReviewId);
+
+    const adminRevNotifs = await request(server, {
+      path: '/api/notifications',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Role': 'admin' }
+    });
+    assert((adminRevNotifs.json.pageCounts['/admin/reviews'] || 0) >= 1, 'Admin receives /admin/reviews nav badge when review pushed');
+
+    if (createdReviewId) {
+      await request(server, {
+        method: 'POST',
+        path: '/api/notifications/mark-page-read',
+        headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' }
+      }, { path: '/student/reviews' });
+
+      const adminReplyRes = await request(server, {
+        method: 'POST',
+        path: `/api/reviews/${createdReviewId}/reply`,
+        headers: { Authorization: `Bearer ${adminToken}`, 'X-Role': 'admin' }
+      }, { reply: `Badge Admin Reply ${ts}` });
+      assert.strictEqual(adminReplyRes.status, 200, 'Admin pushes reply to student review');
+
+      const stuRevNotifs = await request(server, {
+        path: '/api/notifications',
+        headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' }
+      });
+      assert.strictEqual(stuRevNotifs.json.pageCounts['/student/reviews'], 1, 'Student receives /student/reviews badge when Admin pushes review reply');
+
+      const openStuRev = await request(server, {
+        method: 'POST',
+        path: '/api/notifications/mark-page-read',
+        headers: { Authorization: `Bearer ${directStuToken}`, 'X-Role': 'student' }
+      }, { path: '/student/reviews' });
+      assert.strictEqual(openStuRev.json.pageCounts['/student/reviews'] || 0, 0, 'Opening /student/reviews clears Student review badge');
+    }
+
+    const openAdminRev = await request(server, {
+      method: 'POST',
+      path: '/api/notifications/mark-page-read',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Role': 'admin' }
+    }, { path: '/admin/reviews' });
+    assert.strictEqual(openAdminRev.json.pageCounts['/admin/reviews'] || 0, 0, 'Opening /admin/reviews clears Admin review badge');
+
+    console.log('✅ CHECK 13 PASS: Welcome banner removal, capsule removal, desktop/mobile bell + persistent page-scoped nav badges verified');
 
     console.log('\n🎉 ALL 13 REQUIREMENTS & RBAC CHECKS PASSED SUCCESSFULLY!\n');
   } finally {
@@ -939,6 +1094,9 @@ async function runSuite() {
         try { if (fs.existsSync(fp)) fs.unlinkSync(fp); } catch (e) {}
       }
       try { db.prepare('DELETE FROM employee_tasks WHERE id = ?').run(tid); } catch (e) {}
+    }
+    for (const rid of createdReviewIds) {
+      try { db.prepare('DELETE FROM reviews WHERE id = ?').run(rid); } catch (e) {}
     }
     for (const rid of createdRegIds) {
       try { db.prepare('DELETE FROM registrations WHERE registration_id = ?').run(rid); } catch (e) {}
