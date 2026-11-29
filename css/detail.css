@@ -1519,6 +1519,84 @@ html:not(.dark) .google-btn-back:hover {
     }
 }
 
+/* ─── Detail Page Tablet Responsive Updates (769px - 1024px) ─── */
+@media (min-width: 769px) and (max-width: 1024px) {
+    .detail-hero [data-aos] {
+        transform: none !important;
+        opacity: 1 !important;
+        transition: none !important;
+    }
+    .detail-hero .hero-grid {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        text-align: center !important;
+        gap: 0 !important;
+        width: 100% !important;
+        max-width: 760px !important;
+        margin: 0 auto !important;
+    }
+    .detail-hero .hero-grid > div:first-child {
+        display: contents !important;
+    }
+    .detail-hero .hero-title {
+        order: 1 !important;
+        text-align: center !important;
+        margin: 0 auto 14px auto !important;
+        max-width: 640px !important;
+        width: 100% !important;
+    }
+    .detail-hero .hero-desc {
+        order: 2 !important;
+        text-align: center !important;
+        margin: 0 auto 22px auto !important;
+        max-width: 620px !important;
+        width: 100% !important;
+    }
+    .detail-hero .hero-visual {
+        order: 3 !important;
+        display: flex !important;
+        justify-content: center !important;
+        align-items: center !important;
+        width: 100% !important;
+        margin: 0 auto 24px auto !important;
+    }
+    .detail-hero .hero-visual-inner {
+        display: flex !important;
+        justify-content: center !important;
+        align-items: center !important;
+        max-width: 360px !important;
+        width: 100% !important;
+        margin: 0 auto !important;
+    }
+    .detail-hero .hero-floating-img {
+        max-width: 340px !important;
+        max-height: 280px !important;
+        width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
+        margin: 0 auto !important;
+    }
+    .detail-hero .hero-features {
+        order: 4 !important;
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        max-width: 580px !important;
+        width: 100% !important;
+        margin: 0 auto 24px auto !important;
+        text-align: left !important;
+    }
+    .detail-hero .hero-btns {
+        order: 5 !important;
+        display: flex !important;
+        flex-direction: row !important;
+        justify-content: center !important;
+        width: 100% !important;
+        max-width: 520px !important;
+        margin: 0 auto !important;
+    }
+}
+
 /* ─── Detail Page Mobile Responsive Updates (<= 768px ONLY) ─── */
 @media (max-width: 768px) {
     /* 1. Prevent AOS translate offset glitches on mobile hero elements */
